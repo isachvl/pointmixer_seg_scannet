@@ -1,0 +1,2 @@
+test ====== > python -m scannetpp_seg.tools.label_pc_aligned --scene_dir E:\datasets\облака+разметка\data\036bce3393 --out_dir C:\Users\vladi\It_this_final\pc_aligned_out --chunk_size 200000 --save_ply
+train ====> python -m scannetpp_seg.semantic.train_seg --npz_dir C:\Users\vladi\It_this_final\data_npz --arch pointmixer --num_classes 727 --epochs 200 --batch_size 1 --num_points 2048 --num_workers 0 --out C:\Users\vladi\It_this_final\runs

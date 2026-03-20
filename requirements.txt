@@ -1,0 +1,4 @@
+numpy>=1.23
+tqdm>=4.66
+plyfile>=1.0
+matplotlib
