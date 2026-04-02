@@ -8,16 +8,16 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-
+# перевод дата сета в нужный спалейт 
 # Нужна для хранения настроек аугментации:
 # поворот, шум и масштабирование точек.
 @dataclass(frozen=True)
 class AugmentCfg:
-    rotate_z: bool = True
+    rotate_z: bool = True#делать ли случайный поворот вокруг оси Z
     jitter_sigma: float = 0.005
-    jitter_clip: float = 0.02
-    scale_min: float = 0.9
-    scale_max: float = 1.1
+    jitter_clip: float = 0.02#какой силы шум добавлять
+    scale_min: float = 0.9# |
+    scale_max: float = 1.1# | какой силы шум добавлять
 
 
 # Нужна, чтобы случайно поворачивать облако точек вокруг оси Z.
@@ -25,8 +25,8 @@ class AugmentCfg:
 def _random_rotate_z(xyz: np.ndarray) -> np.ndarray:
     theta = np.random.rand() * 2.0 * np.pi
     c, s = np.cos(theta), np.sin(theta)
-    rot = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]], dtype=np.float32)
-    return xyz @ rot.T
+    rot = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]], dtype=np.float32) #Строится матрица поворота вокруг оси Z
+    return xyz @ rot.T # random rotation 
 
 
 # Нужна, чтобы добавить маленький случайный шум к координатам точек.
@@ -37,7 +37,7 @@ def _jitter(xyz: np.ndarray, sigma: float, clip: float) -> np.ndarray:
 
 
 # Нужна, чтобы случайно масштабировать облако точек.
-# Это помогает модели лучше обобщать объекты разного размера.
+# Это помогает модели лучше обобщать объекты разного размера. 
 def _scale(xyz: np.ndarray, smin: float, smax: float) -> np.ndarray:
     s = np.random.uniform(smin, smax)
     return xyz * np.float32(s)
@@ -48,9 +48,9 @@ def _scale(xyz: np.ndarray, smin: float, smax: float) -> np.ndarray:
 class ScanNetPPNpzDataset(Dataset):
     def __init__(
         self,
-        npz_dir: str,
-        split: str,
-        num_points: int,
+        npz_dir: str,#Папка, где лежат .npz файлы.
+        split: str,#Какой режим датасета:train val test
+        num_points: int,#Сколько точек надо вернуть из одной сцены.
         ignore_index: int = 255,
         augment: bool = True,
         augment_cfg: Optional[AugmentCfg] = None,
@@ -60,11 +60,11 @@ class ScanNetPPNpzDataset(Dataset):
         self.npz_dir = Path(npz_dir)
         self.split = split
         self.num_points = int(num_points)
-        self.ignore_index = int(ignore_index)
+        self.ignore_index = int(ignore_index)#игрнориркнм метку
 
         # Аугментацию включаем только для train
         self.augment = bool(augment) if split == "train" else False
-        self.augment_cfg = augment_cfg or AugmentCfg()
+        self.augment_cfg = augment_cfg or AugmentCfg() 
 
         # Загружаем список всех npz-файлов со сценами
         files = sorted(self.npz_dir.glob("*.npz"))
@@ -149,3 +149,4 @@ class ScanNetPPNpzDataset(Dataset):
             "labels": torch.from_numpy(labels),   # метки классов [N]
             "scene": self.files[i].stem,          # имя сцены без расширения
         }
+# описываем все для аргументации. Считываем файл используем или нет аругементацию, выглружем точки которые там нужны и все 

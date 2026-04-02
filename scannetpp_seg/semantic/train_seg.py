@@ -13,12 +13,16 @@ from typing import Dict, Any, List
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
+import segmentation_models_pytorch as smp
+
 
 from scannetpp_seg.semantic.dataset import ScanNetPPNpzDataset
 from scannetpp_seg.common.model_api import build_model, normalize_logits
 from scannetpp_seg.common.metrics import accuracy, mean_iou
 
-
+#Dataset отдаёт одну сцену
+#_collate собирает несколько сцен в батч
+#DataLoader использует _collate, чтобы дать модели батч
 # Нужна, чтобы собрать список sample-ов из Dataset в один батч для DataLoader.
 def _collate(batch):
     points = torch.stack([b["points"] for b in batch], dim=0)
@@ -49,7 +53,7 @@ def _make_run_dir(out_base: Path, arch: str, run_name: str | None) -> Path:
 
 
 # Нужна, чтобы настроить логгер:
-# писать логи и в файл, и в консоль.
+# писать логи и в файл, и в консоль. 
 def _setup_logger(log_path: Path) -> logging.Logger:
     logger = logging.getLogger(str(log_path))
     logger.setLevel(logging.INFO)
@@ -75,6 +79,8 @@ def _setup_logger(log_path: Path) -> logging.Logger:
 # Если matplotlib не установлен, функция просто ничего не делает.
 def _try_plot(run_dir: Path) -> None:
     try:
+        import matplotlib
+        matplotlib.use("Agg")
         import matplotlib.pyplot as plt  # type: ignore
     except Exception:
         return
@@ -84,40 +90,43 @@ def _try_plot(run_dir: Path) -> None:
         return
 
     rows: List[Dict[str, str]] = []
-    with csv_path.open("r", encoding="utf-8", newline="") as f:
-        reader = csv.DictReader(f)
-        for r in reader:
-            rows.append(r)
+    try:
+        with csv_path.open("r", encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f)
+            for r in reader:
+                rows.append(r)
+    except Exception:
+        return
 
     if not rows:
         return
 
-    # Читаем историю метрик по эпохам
-    epochs = [int(r["epoch"]) for r in rows]
-    tr_loss = [float(r["train_loss"]) for r in rows]
-    va_loss = [float(r["val_loss"]) for r in rows]
-    tr_acc = [float(r["train_acc"]) for r in rows]
-    va_acc = [float(r["val_acc"]) for r in rows]
-    tr_miou = [float(r["train_miou"]) for r in rows]
-    va_miou = [float(r["val_miou"]) for r in rows]
+    try:
+        epochs = [int(r["epoch"]) for r in rows]
+        tr_loss = [float(r["train_loss"]) for r in rows]
+        va_loss = [float(r["val_loss"]) for r in rows]
+        tr_acc = [float(r["train_acc"]) for r in rows]
+        va_acc = [float(r["val_acc"]) for r in rows]
+        tr_miou = [float(r["train_miou"]) for r in rows]
+        va_miou = [float(r["val_miou"]) for r in rows]
 
-    # Вспомогательная функция для построения одного графика
-    def plot_one(y1, y2, title, ylab, out_name):
-        plt.figure()
-        plt.plot(epochs, y1, label="train")
-        plt.plot(epochs, y2, label="val")
-        plt.title(title)
-        plt.xlabel("epoch")
-        plt.ylabel(ylab)
-        plt.legend()
-        plt.tight_layout()
-        plt.savefig(str(run_dir / out_name), dpi=160)
-        plt.close()
+        def plot_one(y1, y2, title, ylab, out_name):
+            plt.figure()
+            plt.plot(epochs, y1, label="train")
+            plt.plot(epochs, y2, label="val")
+            plt.title(title)
+            plt.xlabel("epoch")
+            plt.ylabel(ylab)
+            plt.legend()
+            plt.tight_layout()
+            plt.savefig(str(run_dir / out_name), dpi=160)
+            plt.close()
 
-    plot_one(tr_loss, va_loss, "Loss", "loss", "loss.png")
-    plot_one(tr_acc, va_acc, "Accuracy", "acc", "acc.png")
-    plot_one(tr_miou, va_miou, "mIoU", "miou", "miou.png")
-
+        plot_one(tr_loss, va_loss, "Loss", "loss", "loss.png")
+        plot_one(tr_acc, va_acc, "Accuracy", "acc", "acc.png")
+        plot_one(tr_miou, va_miou, "mIoU", "miou", "miou.png")
+    except Exception:
+        return
 
 # Нужна, чтобы выполнить одну эпоху обучения:
 # прогнать все train-батчи, посчитать loss и обновить веса модели.
@@ -127,9 +136,9 @@ def train_one_epoch(model, loader, optim, loss_fn, device, num_classes, ignore_i
     total_loss = 0.0
     total_acc = 0.0
     total_miou = 0.0
-    n = 0
+    n = 0 #Создаём переменные для накопления результатов по всем батчам эпохи:
 
-    for batch in loader:
+    for batch in loader:#Начинаем цикл по батчам train DataLoader.
         pts = batch["points"].to(device, non_blocking=True)
         feats = batch["feats"].to(device, non_blocking=True)
         y = batch["labels"].to(device, non_blocking=True)
@@ -145,8 +154,8 @@ def train_one_epoch(model, loader, optim, loss_fn, device, num_classes, ignore_i
 
         # CrossEntropyLoss ожидает форму [B*N, C] и [B*N]
         loss = loss_fn(logits.reshape(-1, num_classes), y.reshape(-1))
-        loss.backward()
-        optim.step()
+        loss.backward()#считаем градиенты
+        optim.step()#делаем модель чуть лучше
 
         # Накапливаем средние метрики по эпохе
         total_loss += float(loss.item())
@@ -280,8 +289,13 @@ def main() -> None:
     # Создаём модель, оптимизатор и функцию потерь
     model = build_model(args.arch, num_classes=args.num_classes, in_channels=args.in_channels).to(device)
     optim = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-    loss_fn = nn.CrossEntropyLoss(ignore_index=args.ignore_index)
-
+    loss_fn =nn.CrossEntropyLoss(ignore_index=args.ignore_index)#Cross Entropy Loss (кросс-энтропия)
+    
+    #loss_fn = smp.losses.DiceLoss(
+   #     mode="multiclass",
+   #     ignore_index=args.ignore_index,
+    #    from_logits=True,
+   # )
     # Пути для сохранения метрик
     metrics_csv = run_dir / "metrics.csv"
     metrics_txt = run_dir / "metrics.txt"
